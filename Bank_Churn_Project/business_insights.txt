@@ -1,12 +1,14 @@
-BUSINESS INSIGHTS FROM CHURN ANALYSIS
-==================================================
+BUSINESS INSIGHTS
+========================================
 
 Top Risk Factors:
-- NumOfProducts_1: 0.2464
-- Balance_per_Product: 0.1817
+- NumOfProducts_1: 0.2095
+- Balance_per_Product: 0.1181
+- Geography_Spain: 0.0044
+- Active_Credit_Card_1: 0.0006
 
-Customer Segments:
-- Low Risk: 5744
-- Medium Risk: 2581
-- High Risk: 884
-- Very High Risk: 791
+Customer Segments (Test Set):
+- Low Risk: 1525
+- Medium Risk: 233
+- High Risk: 120
+- Very High Risk: 122
