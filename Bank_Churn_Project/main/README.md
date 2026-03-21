@@ -108,7 +108,7 @@ An interactive **Streamlit dashboard** is included for exploring model results.
 | **Business Segmentation** | 4-tier risk cards · Geo breakdown · Recommended actions |
 
 ### Run the Dashboard
-
+https://mrmazen101-amit-ramadan--bank-churn-projectmaindashboard-bpevxv.streamlit.app/
 ```bash
 pip install streamlit
 streamlit run dashboard.py
