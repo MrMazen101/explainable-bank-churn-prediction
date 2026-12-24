@@ -9,7 +9,7 @@
 ![Streamlit](https://img.shields.io/badge/Dashboard-Streamlit-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)
 ![SHAP](https://img.shields.io/badge/Explainability-SHAP%20%2B%20LIME-7C3AED?style=for-the-badge)
 
-**Production-ready ML pipeline to predict bank customer churn probability**  
+**End-to-end ML pipeline to predict bank customer churn probability**  
 *Anti-Leakage · Stacking Ensemble · Platt Calibration · Full Interpretability*
 
 [📊 Dashboard](#-dashboard) · [🏗️ Architecture](#️-pipeline-architecture) · [📈 Results](#-results) · [🚀 Quick Start](#-quick-start)
@@ -20,7 +20,7 @@
 
 ## 📌 Project Overview
 
-This project builds an **end-to-end, production-grade machine learning pipeline** for  Bank to predict the probability of customer churn. Every design decision follows strict anti-leakage principles, deterministic execution, and full model transparency.
+This project builds an **end-to-end machine learning pipeline** for  Bank to predict the probability of customer churn. Every design decision follows strict anti-leakage principles, deterministic execution, and full model transparency.
 
 | | |
 |---|---|
@@ -78,18 +78,20 @@ Phase 7 ── Business Output
 
 | Metric | Value | Notes |
 |--------|-------|-------|
-| **ROC AUC (CV Mean)** | **0.8690 ± 0.0062** | 5-Fold Stratified CV |
-| **ROC AUC (Test)** | **0.8663** | Untouched test set |
-| **Brier Score** | **0.1004** | After Platt calibration — honest |
-| **Log Loss** | 0.3870 | |
-| **PR-AUC** | 0.7150 | |
-| **F1 @ threshold=0.45** | 0.6681 | Optimal business threshold |
+| **ROC AUC (CV Mean)** | **0.8700 ± 0.0057** | 5-Fold Stratified CV |
+| **ROC AUC (Test)** | **0.8691** | Untouched test set |
+| **Brier Score** | **0.0993** | 0.1428 before Platt calibration |
+| **Log Loss** | 0.3298 | |
+| **PR-AUC** | 0.7185 | |
+| **F1 @ threshold=0.60** | 0.6644 | Validation split. On the calibrated test set the best is 0.6409 at 0.44 |
 
 ### 5-Fold CV Scores
 
 | Fold 1 | Fold 2 | Fold 3 | Fold 4 | Fold 5 | Mean |
 |--------|--------|--------|--------|--------|------|
-| 0.8692 | 0.8585 | 0.8687 | 0.8705 | 0.8779 | **0.8690** |
+| 0.8713 | 0.8598 | 0.8695 | 0.8718 | 0.8774 | **0.8700** |
+
+These are the scores printed by `AMIT_Bank_Churn_FINAL.ipynb`.
 
 ---
 
@@ -107,8 +109,11 @@ An interactive **Streamlit dashboard** is included for exploring model results.
 | **Customer Explorer** | Interactive scatter · Customer lookup table |
 | **Business Segmentation** | 4-tier risk cards · Geo breakdown · Recommended actions |
 
+The dashboard reads the calibrated test-set predictions in `submission.csv`.
+
 ### Run the Dashboard
-https://mrmazen101-amit-ramadan--bank-churn-projectmaindashboard-bpevxv.streamlit.app/
+
+**Live demo:** https://mrmazen101-amit-ramadan--bank-churn-projectmaindashboard-bpevxv.streamlit.app/
 ```bash
 pip install streamlit
 streamlit run dashboard.py
@@ -121,8 +126,8 @@ streamlit run dashboard.py
 ### 1. Clone the repo
 
 ```bash
-git clone https://github.com/<your-username>/Bank-Churn.git
-cd Bank-Churn
+git clone https://github.com/MrMazen101/AMIT-Ramadan-AI-Challenge.git
+cd AMIT-Ramadan-AI-Challenge/Bank_Churn_Project/main
 ```
 
 ### 2. Install dependencies
@@ -131,17 +136,13 @@ cd Bank-Churn
 pip install -r requirements.txt
 ```
 
-### 3. Add the dataset
-
-Place `Bank_Churn.csv` in the project root.
-
-### 4. Run the notebook
+### 3. Run the notebook
 
 ```bash
-jupyter notebook Bank_Churn_FINAL.ipynb
+jupyter notebook AMIT_Bank_Churn_FINAL.ipynb
 ```
 
-### 5. Launch the dashboard
+### 4. Launch the dashboard
 
 ```bash
 streamlit run dashboard.py
@@ -175,7 +176,7 @@ jupyter
 Most pipelines calibrate probabilities on the test set — this inflates Brier Score artificially. Here, a **dedicated calibration set (12%)** is held out before training begins, guaranteeing honest probability estimates.
 
 ### ✅ Stacking over Voting
-`StackingClassifier` with a Logistic Regression meta-learner **learns optimal blending weights** for each base model, outperforming simple soft-voting by ~1-2% AUC.
+`StackingClassifier` with a Logistic Regression meta-learner **learns optimal blending weights** for each base model.
 
 ### ✅ RandomizedSearch over GridSearch
 30-iteration `RandomizedSearchCV` reaches the same quality as 216-fit `GridSearchCV` in **5× less time**, with better coverage of the continuous hyperparameter space.
@@ -192,7 +193,7 @@ Bank-Churn/
 │
 ├── AMIT_Bank_Churn_FINAL.ipynb   ← Main notebook (7 phases, 21 code cells)
 ├── dashboard.py                   ← Streamlit dashboard (5 pages, dark theme)
-├── Bank_Churn.csv                 ← Dataset (not tracked by git)
+├── Bank_Churn.csv                 ← Dataset
 ├── requirements.txt               ← Python dependencies
 ├── README.md                      ← This file
 │
@@ -219,7 +220,7 @@ Bank-Churn/
 | 2 | `Balance_per_Product` | ↑ Churn | High balance with few products → passive customer |
 | 3 | `Age > 50` | ↑ Churn | Older customers churn more |
 | 4 | `NumOfProducts = 2` | ↓ Churn | Cross-sold customers are retained |
-| 5 | `IsActiveMember = 0` | ↓ Churn | Inactivity is a strong churn signal |
+| 5 | `IsActiveMember = 0` | ↑ Churn | Inactivity is a strong churn signal |
 
 ---
 
@@ -227,10 +228,10 @@ Bank-Churn/
 
 | Segment | Size | Action |
 |---------|------|--------|
-| **Very High Risk** (p > 0.8) | ~8% | Immediate retention call · personalised offer |
-| **High Risk** (0.6–0.8) | ~9% | Early-warning system · relationship manager |
-| **Medium Risk** (0.3–0.6) | ~26% | Proactive outreach · product cross-sell |
-| **Low Risk** (p < 0.3) | ~57% | Maintain loyalty · quarterly monitoring |
+| **Very High Risk** (p > 0.8) | 6.1% | Immediate retention call · personalised offer |
+| **High Risk** (0.6–0.8) | 6.0% | Early-warning system · relationship manager |
+| **Medium Risk** (0.3–0.6) | 11.7% | Proactive outreach · product cross-sell |
+| **Low Risk** (p < 0.3) | 76.2% | Maintain loyalty · quarterly monitoring |
 
 ---
 

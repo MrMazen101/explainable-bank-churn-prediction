@@ -11,6 +11,11 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 import seaborn as sns
 import warnings
+from pathlib import Path
+
+from sklearn.calibration import calibration_curve
+from sklearn.metrics import (average_precision_score, brier_score_loss,
+                             confusion_matrix, precision_recall_curve, roc_auc_score)
 warnings.filterwarnings("ignore")
 
 # ── Page config ────────────────────────────────────────────────────────────────
@@ -158,56 +163,36 @@ ACCENT3  = "#fb923c"
 DANGER   = "#f87171"
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  MOCK DATA  (replace with real model outputs when running the notebook)
+#  DATA: calibrated predictions for the held-out test set
 # ══════════════════════════════════════════════════════════════════════════════
-np.random.seed(42)
-N = 2000
+HERE = Path(__file__).resolve().parent
+
 
 @st.cache_data
-def load_mock_data():
-    ages      = np.random.normal(39, 10, N).clip(18, 92).astype(int)
-    balances  = np.where(np.random.rand(N) < 0.35, 0,
-                         np.random.normal(97000, 50000, N).clip(0, 251000))
-    proba     = (
-        0.05
-        + 0.30 * (ages > 50).astype(float)
-        + 0.25 * (balances > 100000).astype(float)
-        + np.random.normal(0, 0.12, N)
-    ).clip(0.02, 0.97)
-
-    df = pd.DataFrame({
-        "CustomerId"    : np.arange(15570000, 15570000 + N),
-        "Age"           : ages,
-        "Balance"       : balances.round(2),
-        "CreditScore"   : np.random.randint(350, 851, N),
-        "NumOfProducts" : np.random.choice([1, 2, 3, 4], N, p=[0.5, 0.38, 0.08, 0.04]),
-        "IsActiveMember": np.random.choice([0, 1], N, p=[0.49, 0.51]),
-        "Geography"     : np.random.choice(["France", "Germany", "Spain"], N,
-                                            p=[0.50, 0.25, 0.25]),
-        "Gender"        : np.random.choice(["Male", "Female"], N, p=[0.55, 0.45]),
-        "churn_probability": proba,
-        "Actual"        : (proba + np.random.normal(0, 0.08, N) > 0.5).astype(int),
-    })
+def load_predictions():
+    predictions = pd.read_csv(HERE / "submission.csv")
+    customers = pd.read_csv(HERE / "Bank_Churn.csv").drop(columns=["Surname"])
+    df = predictions.merge(customers, on="CustomerId", how="inner", validate="one_to_one")
+    df = df.rename(columns={"Exited": "Actual"})
     df["Risk"] = pd.cut(df["churn_probability"],
-                        bins=[0, 0.3, 0.6, 0.8, 1.0],
+                        bins=[0, 0.3, 0.6, 0.8, 1.0], include_lowest=True,
                         labels=["Low Risk", "Medium Risk", "High Risk", "Very High Risk"])
     return df
 
-df = load_mock_data()
 
-# ── CV scores (mock) ───────────────────────────────────────────────────────────
-cv_scores  = [0.8692, 0.8585, 0.8687, 0.8705, 0.8779]
+df = load_predictions()
+
+# Metrics on the full test set (not affected by the filters)
+test_auc = roc_auc_score(df["Actual"], df["churn_probability"])
+test_brier = brier_score_loss(df["Actual"], df["churn_probability"])
+test_pr_auc = average_precision_score(df["Actual"], df["churn_probability"])
+_p, _r, _t = precision_recall_curve(df["Actual"], df["churn_probability"])
+_f1 = 2 * _p[:-1] * _r[:-1] / (_p[:-1] + _r[:-1] + 1e-9)
+best_threshold, best_f1 = float(_t[_f1.argmax()]), float(_f1.max())
+
+# 5-fold scores printed by AMIT_Bank_Churn_FINAL.ipynb
+cv_scores  = [0.8713, 0.8598, 0.8695, 0.8718, 0.8774]
 fold_names = [f"Fold {i}" for i in range(1, 6)]
-
-# ── Feature importance (mock XGBoost) ─────────────────────────────────────────
-features = ["Age", "NumOfProducts_2", "Balance_per_Product", "IsActiveMember_0",
-            "Gender_Female", "Geography_Germany", "Balance_to_Salary_Ratio",
-            "CreditScore", "Tenure_to_Age_Ratio", "EstimatedSalary"]
-importances = [0.246, 0.182, 0.141, 0.118, 0.087, 0.072, 0.058, 0.043, 0.031, 0.022]
-
-# ── SHAP mock ──────────────────────────────────────────────────────────────────
-shap_features = features[:8]
-shap_mean_abs = [0.240, 0.175, 0.138, 0.112, 0.084, 0.069, 0.055, 0.040]
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  SIDEBAR
@@ -242,6 +227,9 @@ with st.sidebar:
 # Apply filters
 mask = df["Geography"].isin(geo_filter) & df["Risk"].isin(risk_filter)
 df_f = df[mask].copy()
+if df_f.empty:
+    st.warning("No customers match these filters.")
+    st.stop()
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  HEADER
@@ -265,12 +253,12 @@ if page == "Overview":
 
     # KPI row
     c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("ROC AUC", "0.8690", "+0.87% vs baseline")
-    c2.metric("Brier Score", "0.1004", "-16% after calib")
-    c3.metric("PR-AUC", "0.7150", "↑")
-    c4.metric("Total Customers", f"{len(df_f):,}", "filtered")
+    c1.metric("ROC AUC (test)", f"{test_auc:.4f}")
+    c2.metric("Brier Score", f"{test_brier:.4f}")
+    c3.metric("PR-AUC", f"{test_pr_auc:.4f}")
+    c4.metric("Test Customers", f"{len(df_f):,}")
     churn_pct = (df_f["churn_probability"] > threshold).mean()
-    c5.metric("At-Risk Rate", f"{churn_pct:.1%}", f"@ t={threshold}")
+    c5.metric("At-Risk Rate", f"{churn_pct:.1%}", f"above {threshold}", delta_color="off")
 
     st.markdown("---")
     col_left, col_right = st.columns([1.6, 1])
@@ -352,11 +340,10 @@ elif page == "Model Performance":
 
     # Summary table
     metrics_data = {
-        "Metric":  ["ROC AUC (CV Mean)", "ROC AUC (Test)", "Brier Score (calibrated)",
-                    "Log Loss", "PR-AUC", "F1 @ threshold=0.45"],
-        "Value":   ["0.8690 ± 0.0062", "0.8663", "0.1004", "0.3870", "0.7150", "0.6681"],
-        "Status":  ["✅ Strong", "✅ Consistent", "✅ Calibrated",
-                    "✅ Good", "✅ Good", "✅ Optimal"],
+        "Metric": ["ROC AUC (CV mean)", "ROC AUC (test)", "Brier score (calibrated)",
+                   "PR-AUC", f"Best F1 (threshold {best_threshold:.2f})"],
+        "Value":  ["0.8700 ± 0.0057", f"{test_auc:.4f}", f"{test_brier:.4f}",
+                   f"{test_pr_auc:.4f}", f"{best_f1:.4f}"],
     }
     st.dataframe(pd.DataFrame(metrics_data), use_container_width=True, hide_index=True)
 
@@ -367,18 +354,12 @@ elif page == "Model Performance":
     with col1:
         st.markdown('<div class="section-header">Calibration Curve</div>',
                     unsafe_allow_html=True)
-        proba_bins = np.linspace(0, 1, 11)
-        mock_before = proba_bins ** 0.7 + np.random.normal(0, 0.025, 11)
-        mock_after  = proba_bins       + np.random.normal(0, 0.012, 11)
-        mock_before = np.clip(mock_before, 0, 1)
-        mock_after  = np.clip(mock_after,  0, 1)
+        observed, predicted = calibration_curve(df["Actual"], df["churn_probability"], n_bins=10)
 
         fig, ax = plt.subplots(figsize=(5.5, 4))
-        ax.plot([0,1],[0,1], "--", color="#3a3a5a", lw=1.5, label="Perfect")
-        ax.plot(proba_bins, mock_before, "o-", color=DANGER,  lw=2,
-                ms=5, label="Before calibration")
-        ax.plot(proba_bins, mock_after,  "o-", color=ACCENT2, lw=2,
-                ms=5, label="After Platt scaling")
+        ax.plot([0, 1], [0, 1], "--", color="#3a3a5a", lw=1.5, label="Perfect")
+        ax.plot(predicted, observed, "o-", color=ACCENT2, lw=2, ms=5,
+                label="Calibrated model")
         ax.set_xlabel("Mean Predicted Probability")
         ax.set_ylabel("Fraction of Positives")
         ax.legend(fontsize=9)
@@ -390,7 +371,7 @@ elif page == "Model Performance":
         st.markdown(
             '<div style="background:#0d2b1a;border:1px solid #166534;border-radius:8px;'
             'padding:10px 14px;font-size:12px;color:#4ade80;font-family:JetBrains Mono;">'
-            '✅ Brier Score improved 16% after calibration<br>'
+            '✅ Brier score 0.1428 before calibration, 0.0993 after<br>'
             '✅ No data leakage — calibration fit on held-out set only</div>',
             unsafe_allow_html=True
         )
@@ -400,9 +381,12 @@ elif page == "Model Performance":
         st.markdown('<div class="section-header">Threshold Optimisation</div>',
                     unsafe_allow_html=True)
         thresh_vals = np.arange(0.10, 0.90, 0.05)
-        precision_v = np.clip(0.25 + thresh_vals * 0.78, 0, 1)
-        recall_v    = np.clip(0.97 - thresh_vals * 0.72, 0, 1)
-        f1_v        = 2 * precision_v * recall_v / (precision_v + recall_v + 1e-9)
+        actual = df["Actual"].to_numpy() == 1
+        flagged = df["churn_probability"].to_numpy()[:, None] > thresh_vals
+        true_pos = (flagged & actual[:, None]).sum(axis=0)
+        precision_v = true_pos / np.maximum(flagged.sum(axis=0), 1)
+        recall_v = true_pos / actual.sum()
+        f1_v = 2 * precision_v * recall_v / (precision_v + recall_v + 1e-9)
 
         fig2, ax2 = plt.subplots(figsize=(5.5, 4))
         ax2.plot(thresh_vals, precision_v, "o-", color=ACCENT2, lw=2, ms=4, label="Precision")
@@ -416,7 +400,7 @@ elif page == "Model Performance":
         st.pyplot(fig2, use_container_width=True)
         plt.close()
 
-        st.metric("Optimal Threshold", f"{opt:.2f}", "Max F1 = 0.6681")
+        st.metric("Optimal Threshold", f"{opt:.2f}", f"F1 = {f1_v.max():.4f}", delta_color="off")
 
     # ── Confusion matrix ──────────────────────────────────────────────────────
     st.markdown("---")
@@ -424,8 +408,7 @@ elif page == "Model Performance":
                 unsafe_allow_html=True)
     y_pred = (df_f["churn_probability"] > threshold).astype(int)
     y_true = df_f["Actual"]
-    from sklearn.metrics import confusion_matrix
-    cm = confusion_matrix(y_true, y_pred)
+    cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
 
     fig3, ax3 = plt.subplots(figsize=(4, 3))
     sns.heatmap(cm, annot=True, fmt="d", cmap="Purples",
@@ -449,50 +432,14 @@ elif page == "Feature Insights":
     tab1, tab2, tab3 = st.tabs(["XGBoost Importance", "SHAP Global", "Correlation"])
 
     with tab1:
-        st.markdown('<div class="section-header">Top 10 Features — XGBoost Gain</div>',
+        st.markdown('<div class="section-header">XGBoost Feature Importance</div>',
                     unsafe_allow_html=True)
-        fig, ax = plt.subplots(figsize=(8, 5))
-        colors = [ACCENT if i < 3 else "#5050a0" for i in range(len(features))]
-        bars = ax.barh(features[::-1], importances[::-1], color=colors[::-1], height=0.6)
-        ax.set_xlabel("Importance Score")
-        ax.grid(axis="x")
-        for bar, val in zip(bars, importances[::-1]):
-            ax.text(val + 0.002, bar.get_y() + bar.get_height()/2,
-                    f"{val:.3f}", va="center", fontsize=9)
-        fig.tight_layout()
-        st.pyplot(fig, use_container_width=True)
-        plt.close()
-
-        st.markdown(
-            '<div style="background:#1a0f2e;border:1px solid #5b21b6;border-radius:8px;'
-            'padding:12px 16px;font-size:12px;color:#c4b5fd;">'
-            '<b>Key finding:</b> Age + NumOfProducts_2 + Balance_per_Product drive ~57% '
-            'of total model gain. Customers with no secondary product are the highest-risk cohort.'
-            '</div>', unsafe_allow_html=True
-        )
+        st.image(str(HERE / "feature_importance.png"))
 
     with tab2:
-        st.markdown('<div class="section-header">SHAP Mean |Value| — Global Impact</div>',
+        st.markdown('<div class="section-header">SHAP Global Impact</div>',
                     unsafe_allow_html=True)
-        fig2, ax2 = plt.subplots(figsize=(8, 4.5))
-        bar_colors = [ACCENT2 if v > 0.1 else "#3a3a5a" for v in shap_mean_abs]
-        ax2.barh(shap_features[::-1], shap_mean_abs[::-1],
-                 color=bar_colors[::-1], height=0.55)
-        ax2.set_xlabel("Mean |SHAP Value|")
-        ax2.grid(axis="x")
-        for i, (feat, val) in enumerate(zip(shap_features[::-1], shap_mean_abs[::-1])):
-            ax2.text(val + 0.002, i, f"{val:.3f}", va="center", fontsize=9)
-        fig2.tight_layout()
-        st.pyplot(fig2, use_container_width=True)
-        plt.close()
-
-        st.markdown(
-            '<div style="background:#0d2b1a;border:1px solid #166534;border-radius:8px;'
-            'padding:12px 16px;font-size:12px;color:#4ade80;">'
-            '<b>SHAP insight:</b> NumOfProducts_2 has strong <em>negative</em> SHAP '
-            '(having 2 products ↓ churn). Age has strong <em>positive</em> SHAP (older → higher risk).'
-            '</div>', unsafe_allow_html=True
-        )
+        st.image(str(HERE / "shap_summary.png"))
 
     with tab3:
         st.markdown('<div class="section-header">Feature Correlation Heatmap</div>',
@@ -525,7 +472,7 @@ elif page == "Customer Explorer":
                     unsafe_allow_html=True)
         x_axis = st.selectbox("X axis", ["Age", "CreditScore", "Balance"], index=0)
         y_axis = st.selectbox("Y axis", ["Balance", "churn_probability", "CreditScore"], index=0)
-        n_sample = st.slider("Sample size", 200, min(2000, len(df_f)), 500, 100)
+        n_sample = st.slider("Sample size", 200, 2000, 500, 100)
         show_threshold = st.checkbox("Show threshold line", True)
 
     with col_plot:
@@ -561,7 +508,7 @@ elif page == "Customer Explorer":
     st.markdown('<div class="section-header">Customer Lookup Table</div>',
                 unsafe_allow_html=True)
 
-    search_id = st.text_input("Search CustomerId", placeholder="e.g. 15570042")
+    search_id = st.text_input("Search CustomerId", placeholder="e.g. 15749540")
     display_df = df_f[["CustomerId", "Age", "Geography", "Balance",
                         "NumOfProducts", "IsActiveMember",
                         "churn_probability", "Risk"]].copy()
@@ -621,7 +568,7 @@ elif page == "Business Segmentation":
     col_bar, col_act = st.columns([1.6, 1])
 
     with col_bar:
-        st.markdown('<div class="section-header">Churn Rate by Segment & Geography</div>',
+        st.markdown('<div class="section-header">Average Predicted Risk by Segment & Geography</div>',
                     unsafe_allow_html=True)
         pivot = df_f.groupby(["Geography", "Risk"])["churn_probability"].mean().unstack()
         pivot = pivot.reindex(columns=["Low Risk","Medium Risk","High Risk","Very High Risk"])
