@@ -126,8 +126,8 @@ streamlit run dashboard.py
 ### 1. Clone the repo
 
 ```bash
-git clone https://github.com/MrMazen101/AMIT-Ramadan-AI-Challenge.git
-cd AMIT-Ramadan-AI-Challenge/Bank_Churn_Project/main
+git clone https://github.com/MrMazen101/explainable-bank-churn-prediction.git
+cd explainable-bank-churn-prediction/Bank_Churn_Project/main
 ```
 
 ### 2. Install dependencies

@@ -1,7 +1,7 @@
-# AMIT Ramadan AI Challenge: Bank Customer Churn
+# Explainable Bank Churn Prediction
 
 Predicts the probability that a bank customer will leave, using a calibrated stacking ensemble
-with SHAP and LIME explanations. **Test ROC AUC: 0.869.**
+with SHAP and LIME explanations. Built for the AMIT Ramadan AI Challenge. **Test ROC AUC: 0.869.**
 
 - [Project write-up and results](Bank_Churn_Project/main/README.md)
 - [Training notebook](Bank_Churn_Project/main/AMIT_Bank_Churn_FINAL.ipynb)
